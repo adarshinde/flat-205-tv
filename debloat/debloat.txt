@@ -1,0 +1,17 @@
+# OnePlus E00 Edinburgh, Android 11. Telemetry + content + unticked preloads only.
+com.google.android.feedback
+com.heytap.mcs
+com.heytap.tv.remotediagnosing
+com.heytap.rom.service
+com.heytap.tv.remotecontrolinspect
+com.oneplus.tv.launcher
+android.autoinstalls.config.OnePlus
+com.coloros.relax.tv
+com.oneplus.tv.userguide
+com.heytap.tv.assistant.oneplus
+oneplus.smarthome
+net.oneplus.weather
+com.jio.web.androidtv
+com.jio.media.stb.ondemand
+com.jiostb.jiogames
+tv.airtel.xstream.tvapp

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/banner"
+        android:icon="@drawable/banner"
+        android:label="F1 Hub"
+        android:supportsRtl="false"
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <activity
+            android:name=".F1Activity"
+            android:exported="true"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.gathin.tvhome.category.DOCK_CARD" />
+            </intent-filter>
+            <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
+        </activity>
+        <!-- Home weather box in the launcher reads this (read-only text lines). -->
+        <provider
+            android:name=".WeatherProvider"
+            android:authorities="com.adarsh.f1hub.weather"
+            android:exported="true" />
+        <provider
+            android:name=".NiftyProvider"
+            android:authorities="com.adarsh.f1hub.nifty"
+            android:exported="true" />
+        <provider
+            android:name=".NewsProvider"
+            android:authorities="com.adarsh.f1hub.news"
+            android:exported="true" />
+        <provider
+            android:name=".WatchProvider"
+            android:authorities="com.adarsh.f1hub.watch"
+            android:exported="true" />
+    </application>
+</manifest>

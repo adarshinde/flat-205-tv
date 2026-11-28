@@ -1,0 +1,123 @@
+{
+  "dock_apps": [
+    "com.google.android.youtube.tv",
+    "com.netflix.ninja",
+    "com.amazon.amazonvideo.livingroom",
+    "in.startv.hotstar",
+    "com.apple.atve.androidtv.appletv",
+    "com.formulaone.production"
+  ],
+  "dock_row": true,
+  "single_row": false,
+  "dock_band_all": true,
+  "dock_glass": true,
+  "dock_even_padding": true,
+  "dock_title": false,
+  "columns": 6,
+  "icon_only_buttons": true,
+  "icon_only_inputs": true,
+  "fade_rows": true,
+  "app_glow": true,
+  "ambient_glow": false,
+  "background_color": "#05070C",
+  "sky_intensity": 0,
+  "race_calendar": [
+    {
+      "round": 22,
+      "name": "Qatar Grand Prix",
+      "place": "Lusail",
+      "sessions": [
+        {
+          "name": "FP1",
+          "start": "2026-11-27T13:30:00Z"
+        },
+        {
+          "name": "FP2",
+          "start": "2026-11-27T17:00:00Z"
+        },
+        {
+          "name": "FP3",
+          "start": "2026-11-28T14:30:00Z"
+        },
+        {
+          "name": "QUALIFYING",
+          "start": "2026-11-28T18:00:00Z"
+        },
+        {
+          "name": "RACE",
+          "start": "2026-11-29T16:00:00Z"
+        }
+      ]
+    },
+    {
+      "round": 23,
+      "name": "Abu Dhabi Grand Prix",
+      "place": "Abu Dhabi",
+      "sessions": [
+        {
+          "name": "FP1",
+          "start": "2026-12-04T09:30:00Z"
+        },
+        {
+          "name": "FP2",
+          "start": "2026-12-04T13:00:00Z"
+        },
+        {
+          "name": "FP3",
+          "start": "2026-12-05T10:30:00Z"
+        },
+        {
+          "name": "QUALIFYING",
+          "start": "2026-12-05T14:00:00Z"
+        },
+        {
+          "name": "RACE",
+          "start": "2026-12-06T13:00:00Z"
+        }
+      ]
+    }
+  ],
+  "rows_below_dock": 0,
+  "wallpaper": true,
+  "wallpaper_rotation_minutes": 45,
+  "wallpaper_order": "shuffle",
+  "wallpaper_true_color": true,
+  "wallpaper_moods": {
+    "morning": [
+      "af-05-2015-sokal-pola-uprawne-01.jpg",
+      "af-12-altocumulus-and-cumulus-over-g-seberg.jpg",
+      "af-15-charleroi-clouds-at-sunset-01.jpg",
+      "af-16-cloud-above-v-ivv-ncohkka-norrbotten-swe.jpg",
+      "af-17-cumulus-and-cirrostratus-over-g-seberg.jpg",
+      "af-18-cumulus-humilis-sch-nwald-im-schwarzwald.jpg"
+    ],
+    "afternoon": [
+      "af-05-2015-sokal-pola-uprawne-01.jpg",
+      "af-12-altocumulus-and-cumulus-over-g-seberg.jpg",
+      "af-15-charleroi-clouds-at-sunset-01.jpg",
+      "af-16-cloud-above-v-ivv-ncohkka-norrbotten-swe.jpg",
+      "af-17-cumulus-and-cirrostratus-over-g-seberg.jpg",
+      "af-18-cumulus-humilis-sch-nwald-im-schwarzwald.jpg"
+    ],
+    "evening": [
+      "ev-05-colorful-sky-with-orange-clouds-reflecti.jpg",
+      "ev-07-cumulonimbus-sunset-panorama-albury-nsw-.jpg",
+      "ev-08-cypress-tree-alley-at-sunset-in-asciano-.jpg",
+      "ev-18-d-lmen-kirchspiel-b-rnste-felder-und-b-u.jpg",
+      "ev-20-d-lmen-kirchspiel-b-rnste-feldweg-2017-3.jpg",
+      "ev-22-d-lmen-kirchspiel-dernekamp-sonnenaufgan.jpg",
+      "ev-18-low-sunlight-at-ksfjorden-in-loppa-troms.jpg"
+    ],
+    "night": [
+      "ni-00-andromeda-galaxy-2025.jpg",
+      "ni-04-carina-nebula.jpg",
+      "ni-14-ic434-et-barnard-33-n-buleuse-de-la-t-te.jpg",
+      "ni-17-lagoon-nebula-eso.jpg",
+      "ni-20-nasa-unveils-celestial-fireworks-as-offi.jpg",
+      "ni-22-nasa-s-webb-reveals-cosmic-cliffs-glitte.jpg",
+      "ni-24-orion-nebula-in-nircam-long-wavelength-c.jpg",
+      "ni-29-tarantula-nebula-by-jwst.jpg"
+    ]
+  },
+  "wallpaper_dim": 0
+}

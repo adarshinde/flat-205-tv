@@ -1,0 +1,1389 @@
+diff --git a/launcher/app/src/main/AndroidManifest.xml b/launcher/app/src/main/AndroidManifest.xml
+index ca18afa9..8df40980 100644
+--- a/launcher/app/src/main/AndroidManifest.xml
++++ b/launcher/app/src/main/AndroidManifest.xml
+@@ -25,6 +25,12 @@
+     <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
+          apps that declare a module card (docs/specs/card.md). -->
+     <queries>
++        <!-- Home weather box (WeatherBox): the add-on whose provider it reads. -->
++        <package android:name="com.adarsh.f1hub" />
++        <provider android:authorities="com.adarsh.f1hub.weather" />
++        <provider android:authorities="com.adarsh.f1hub.nifty" />
++        <provider android:authorities="com.adarsh.f1hub.news" />
++        <provider android:authorities="com.adarsh.f1hub.watch" />
+         <!-- The standard settings handlers, so package visibility doesn't hide them and send the pills to a vendor fallback by mistake. -->
+         <intent>
+             <action android:name="android.settings.SETTINGS" />
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/BoxCache.java b/launcher/app/src/main/java/com/gathin/tvhome/BoxCache.java
+new file mode 100644
+index 00000000..8247f83a
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/BoxCache.java
+@@ -0,0 +1,99 @@
++package com.gathin.tvhome;
++
++import android.animation.ObjectAnimator;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.view.View;
++import android.view.animation.LinearInterpolator;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.util.List;
++
++/**
++ * The launcher's own copy of what each Home box last showed. A box fills itself from it on its first frame, so
++ * nothing pops in late or shifts the row while the add-on is asked for fresh data, and it still has something to
++ * show if the add-on is slow, killed or offline. Also the shimmer used on the very first run, before there is any
++ * copy at all.
++ */
++final class BoxCache {
++    private static final String FILE = "home_box_cache";
++
++    static final class Saved {
++        final String[][] rows;
++        final int[][] colors;
++        Saved(String[][] rows, int[][] colors) { this.rows = rows; this.colors = colors; }
++
++        /** Null when there are no rows, so a parser can return it as "nothing to show". */
++        static Saved of(List<String[]> rows, List<int[]> colors) {
++            return rows.isEmpty() ? null : new Saved(rows.toArray(new String[0][]), colors.toArray(new int[0][]));
++        }
++    }
++
++    private BoxCache() {}
++
++    static void save(Context ctx, String key, Saved data) {
++        String[][] rows = data.rows;
++        int[][] colors = data.colors;
++        try {
++            JSONArray r = new JSONArray();
++            for (int i = 0; i < rows.length; i++) {
++                JSONArray row = new JSONArray();
++                for (String v : rows[i]) row.put(v);
++                JSONArray col = new JSONArray();
++                for (int c : colors[i]) col.put(c);
++                r.put(new JSONObject().put("r", row).put("c", col));
++            }
++            ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(key, r.toString()).apply();
++        } catch (Exception ignored) { /* the box just starts from the shimmer next time */ }
++    }
++
++    static Saved load(Context ctx, String key) {
++        try {
++            SharedPreferences p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
++            String s = p.getString(key, null);
++            if (s == null) return null;
++            JSONArray arr = new JSONArray(s);
++            if (arr.length() == 0) return null;
++            String[][] rows = new String[arr.length()][];
++            int[][] colors = new int[arr.length()][];
++            for (int i = 0; i < arr.length(); i++) {
++                JSONObject o = arr.getJSONObject(i);
++                JSONArray row = o.getJSONArray("r"), col = o.getJSONArray("c");
++                rows[i] = new String[row.length()];
++                for (int j = 0; j < row.length(); j++) rows[i][j] = row.getString(j);
++                colors[i] = new int[col.length()];
++                for (int j = 0; j < col.length(); j++) colors[i][j] = col.getInt(j);
++            }
++            return new Saved(rows, colors);
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    // ----- shimmer: a slow brightness pulse on the placeholder box (no blur, no extra layers)
++
++    private static final int TAG = R.id.shimmerAnimator;
++
++    static void shimmer(View v) {
++        if (v.getTag(TAG) != null) return;
++        v.setVisibility(View.VISIBLE);
++        ObjectAnimator a = ObjectAnimator.ofFloat(v, View.ALPHA, 0.35f, 0.8f);
++        a.setDuration(900);
++        a.setRepeatCount(ObjectAnimator.INFINITE);
++        a.setRepeatMode(ObjectAnimator.REVERSE);
++        a.setInterpolator(new LinearInterpolator());
++        v.setTag(TAG, a);
++        a.start();
++    }
++
++    static void unshimmer(View v) {
++        Object a = v.getTag(TAG);
++        if (a instanceof ObjectAnimator) {
++            ((ObjectAnimator) a).cancel();
++            v.setTag(TAG, null);
++        }
++        v.setAlpha(1f);
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ClockScene.java b/launcher/app/src/main/java/com/gathin/tvhome/ClockScene.java
+index 116d443e..c67ff588 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/ClockScene.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/ClockScene.java
+@@ -223,8 +223,7 @@ final class ClockScene {
+         if (moods.isEmpty()) return rotation;
+         LocalDateTime now = LocalDateTime.now();
+         int[] sun = WallpaperMood.sun(now.toLocalDate(), latitude, longitude, ZoneId.systemDefault());
+-        return WallpaperMood.select(rotation, moods,
+-                WallpaperMood.timeOfDay(now.getHour() * 60 + now.getMinute(), sun[0], sun[1]));
++        return WallpaperMood.pick(rotation, moods, now.getHour() * 60 + now.getMinute(), sun[0], sun[1]);
+     }
+ 
+     private void moveClock() {
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java b/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java
+new file mode 100644
+index 00000000..65656ee0
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java
+@@ -0,0 +1,91 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.graphics.Typeface;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.core.content.res.ResourcesCompat;
++
++/**
++ * The small pieces every Home card shares, so the F1, markets and weather cards read as one family:
++ *   - a row of stat columns, each a small caps label over a value (F1 sessions, Nifty days, gold 1M/1W, forecast);
++ *   - a dot in front of a label, the only colour a card uses besides up/down;
++ *   - a crossfade for cards that turn pages.
++ */
++final class HomeCards {
++    static final int LABEL = 0x8CFFFFFF;
++    static final int VALUE = 0xFFFFFFFF;
++    static final int DIM = 0x99FFFFFF;
++
++    private HomeCards() {}
++
++    /** Fills a horizontal row with equal-width columns, reusing the views it made last time. */
++    static void bindStats(LinearLayout row, CharSequence[] labels, CharSequence[] values, int[] valueColors) {
++        Context ctx = row.getContext();
++        int n = labels.length;
++        while (row.getChildCount() > n) row.removeViewAt(row.getChildCount() - 1);
++        while (row.getChildCount() < n) row.addView(column(ctx), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        for (int i = 0; i < n; i++) {
++            LinearLayout col = (LinearLayout) row.getChildAt(i);
++            ((TextView) col.getChildAt(0)).setText(labels[i]);
++            TextView v = (TextView) col.getChildAt(1);
++            v.setText(values[i]);
++            v.setTextColor(valueColors[i]);
++        }
++    }
++
++    private static LinearLayout column(Context ctx) {
++        Typeface medium = ResourcesCompat.getFont(ctx, R.font.outfit_medium);
++        LinearLayout col = new LinearLayout(ctx);
++        col.setOrientation(LinearLayout.VERTICAL);
++        TextView label = new TextView(ctx);
++        label.setTypeface(medium);
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
++        label.setLetterSpacing(0.16f);
++        label.setAllCaps(true);
++        label.setSingleLine(true);
++        label.setTextColor(LABEL);
++        TextView value = new TextView(ctx);
++        value.setTypeface(medium);
++        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        value.setSingleLine(true);
++        value.setGravity(Gravity.START);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.topMargin = Math.round(3 * ctx.getResources().getDisplayMetrics().density);
++        col.addView(label);
++        col.addView(value, lp);
++        return col;
++    }
++
++    /** "● text" with the dot in the given colour. */
++    static CharSequence dot(int color, CharSequence text) {
++        SpannableString s = new SpannableString("●  " + text);
++        s.setSpan(new ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        return s;
++    }
++
++    /** Fades the card's content out, swaps it, fades it back in. The card itself (its glass) stays put. */
++    static void crossfade(ViewGroup card, Runnable swap) {
++        int n = card.getChildCount();
++        if (n == 0 || !card.isShown()) {
++            swap.run();
++            return;
++        }
++        for (int i = 0; i < n; i++) {
++            View child = card.getChildAt(i);
++            child.animate().cancel();
++            child.animate().alpha(0f).setDuration(160).withEndAction(i == 0 ? () -> {
++                swap.run();
++                for (int k = 0; k < card.getChildCount(); k++) card.getChildAt(k).animate().alpha(1f).setDuration(240).start();
++            } : null).start();
++        }
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
+index 9358c33b..fe89b252 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
+@@ -199,9 +199,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private TextView stats;
+     private List<RaceWeekend.Race> raceCalendar;
+     private View racePanel;
+-    private TextView raceKicker, raceHeadline, raceSessions;
++    private TextView raceKicker, raceHeadline;
++    /** The session columns under the race headline (HomeCards.bindStats); a View, as an older layout has a TextView. */
++    private View raceSessions;
+     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
+     private GameDay gameDay;
++    /** The boxes that read an add-on's feed (weather, markets, AI news, watch next): started and stopped with Home. */
++    private final List<ProviderBox> homeBoxes = new ArrayList<>();
++    /** The news and watch-next row: it rides up and fades as the grid scrolls, so the rising dock never overlaps it. */
++    private View stripRow;
+     private View raceBar;
+     private LinearLayout racePager;
+     private long rotationStart;
+@@ -587,6 +593,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         raceBar = findViewById(R.id.raceBar);
+         racePager = findViewById(R.id.racePager);
+         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
++        stripRow = findViewById(R.id.stripRow);
++        for (ProviderBox b : new ProviderBox[] {
++                WeatherBox.create(this, handler, findViewById(R.id.weatherBox)),
++                NiftyBox.create(this, handler, findViewById(R.id.niftyBox)),
++                NewsBox.create(this, handler, findViewById(R.id.newsStrip), "com.adarsh.f1hub.news", "AI", 0xFFB49CFF,
++                        R.id.newsLabel, R.id.newsTitle),
++                NewsBox.create(this, handler, findViewById(R.id.watchStrip), "com.adarsh.f1hub.watch", "WATCH", 0xFFFFB020,
++                        R.id.watchLabel, R.id.watchTitle)}) {
++            if (b != null) homeBoxes.add(b);
++        }
+         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
+         rotationStart = SystemClock.elapsedRealtime();
+         showStats = cfg.showStats;
+@@ -798,6 +814,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             });
+         }
+ 
++        // The cards above the dock give way to the grid, the way Apple TV's top shelf does: as soon as focus leaves
++        // the dock for the app rows, both card rows ride up with the scroll and fade, leaving the clock, the dock and
++        // the apps. Back on the dock they return. They follow the grid's own offset every frame, so a smooth scroll,
++        // a jump to Home or a restored focus all land right.
++        View infoRow = findViewById(R.id.infoRow);
++        View[] cardRows = {infoRow, stripRow};
++        final float fadePx = 120 * density;
++        grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
++            @Override
++            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
++                int shift = rv.canScrollVertically(-1) ? rv.computeVerticalScrollOffset() : 0;
++                float alpha = Math.max(0f, 1f - shift / fadePx);
++                for (View row : cardRows) {
++                    if (row == null) continue;
++                    row.setTranslationY(-shift);
++                    row.setAlpha(alpha);
++                }
++            }
++        });
++
+         // Liquid feel: soft springs on the highlight's position.
+         springX = new SpringAnimation(glass, new FloatPropertyCompat<View>("glassContentX") {
+             @Override
+@@ -1153,6 +1189,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         }
+         if (showStats) startStats();
+         if (gameDay != null) gameDay.start();
++        for (ProviderBox b : homeBoxes) b.start();
+         sky.update();
+         wallpaperPlayer.start();
+         handler.postDelayed(minuteTick, MINUTE_MS);
+@@ -1339,6 +1376,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
+         stopStats();
+         if (gameDay != null) gameDay.stop();
++        for (ProviderBox b : homeBoxes) b.stop();
+         handler.removeCallbacks(turnTick);
+         if (lamp != null) lamp.stop();
+         cancelPendingFocusScroll();
+@@ -1407,6 +1445,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         RemoteKeys.release(this);
+         cancelHoldOk();
+         if (gameDay != null) gameDay.shutdown();
++        for (ProviderBox b : homeBoxes) b.shutdown();
+         unregisterReceiver(packageReceiver);
+         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
+         wallpaperPlayer.close();
+@@ -2914,26 +2953,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             raceHeadline.setText(R.string.race_finished);
+         }
+ 
+-        // FP1 FRI 11:00 PM   FP2 SAT 2:30 AM ...: done sessions fade, the live one is red, the next one bright.
++        // Upcoming sessions as columns, "FP3 / SAT 8:00 PM": the live or next one carries the red dot and full white,
++        // later ones are dimmer, finished ones leave (they only take room).
+         java.time.format.DateTimeFormatter when = java.time.format.DateTimeFormatter.ofPattern(
+                 ClockFormat.is24(this, clockFormat) ? "EEE HH:mm" : "EEE h:mm a", Locale.getDefault())
+                 .withZone(java.time.ZoneId.systemDefault());
+-        android.text.SpannableStringBuilder row = new android.text.SpannableStringBuilder();
+-        for (int i = 0; i < race.sessions.size(); i++) {
++        List<CharSequence> labels = new ArrayList<>(), values = new ArrayList<>();
++        List<Integer> colors = new ArrayList<>();
++        for (int i = 0; i < race.sessions.size() && labels.size() < 3; i++) {
++            RaceWeekend.Status status = s.statuses.get(i);
++            if (status == RaceWeekend.Status.DONE) continue;
+             RaceWeekend.Session session = race.sessions.get(i);
+-            if (i > 0) row.append("     ");
+-            int start = row.length();
+-            row.append(session.shortName(getResources())).append("  ").append(when.format(session.start).toUpperCase(Locale.getDefault()));
+-            int color;
+-            switch (s.statuses.get(i)) {
+-                case DONE: color = 0x47FFFFFF; break;
+-                case LIVE: color = RACE_RED; break;
+-                case NEXT: color = 0xFFFFFFFF; break;
+-                default: color = 0x99FFFFFF;
+-            }
+-            row.setSpan(new android.text.style.ForegroundColorSpan(color), start, row.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            boolean lead = status == RaceWeekend.Status.LIVE || status == RaceWeekend.Status.NEXT;
++            String name = session.shortName(getResources());
++            labels.add(lead ? HomeCards.dot(RACE_RED, name) : name);
++            values.add(when.format(session.start).toUpperCase(Locale.getDefault()));
++            colors.add(lead ? HomeCards.VALUE : HomeCards.DIM);
++        }
++        if (raceSessions instanceof LinearLayout) {
++            int[] c = new int[colors.size()];
++            for (int i = 0; i < c.length; i++) c[i] = colors.get(i);
++            HomeCards.bindStats((LinearLayout) raceSessions, labels.toArray(new CharSequence[0]),
++                    values.toArray(new CharSequence[0]), c);
+         }
+-        raceSessions.setText(row);
+         racePanel.setVisibility(View.VISIBLE);
+     }
+ 
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/NewsBox.java b/launcher/app/src/main/java/com/gathin/tvhome/NewsBox.java
+new file mode 100644
+index 00000000..fb78ee83
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/NewsBox.java
+@@ -0,0 +1,99 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.os.Handler;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.TextView;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A half-width Home card (AI news, watch next): one row at a time, crossfading every 9 seconds, from a short
++ * filtered list the add-on publishes. The label line is "TAG · SOURCE · DETAIL", the tag in its own colour.
++ */
++final class NewsBox extends ProviderBox {
++    private static final long REFRESH_MS = 60 * 60 * 1000;
++    private static final long PAGE_MS = 9 * 1000;
++
++    private final String cacheKey;
++    private final String defaultTag;
++    private final int defaultTagColor;
++    private final TextView label, title;
++    private BoxCache.Saved items;
++    private int index;
++
++    private NewsBox(Context ctx, Handler main, View box, String authority, String defaultTag, int defaultTagColor,
++                    int labelId, int titleId) {
++        super(ctx, main, box, authority, REFRESH_MS, PAGE_MS);
++        this.cacheKey = "strip_" + authority;
++        this.defaultTag = defaultTag;
++        this.defaultTagColor = defaultTagColor;
++        label = box.findViewById(labelId);
++        title = box.findViewById(titleId);
++        items = BoxCache.load(ctx, cacheKey);
++        if (items != null) {
++            show();
++        } else {
++            label.setText(defaultTag);
++            title.setText("Loading…");
++            BoxCache.shimmer(box);
++        }
++    }
++
++    /** Null when the layout has no card or the add-on is not installed. */
++    static NewsBox create(Context ctx, Handler main, View box, String authority, String defaultTag, int defaultTagColor,
++                          int labelId, int titleId) {
++        return box == null || box.findViewById(labelId) == null || !addonInstalled(ctx) ? null
++                : new NewsBox(ctx, main, box, authority, defaultTag, defaultTagColor, labelId, titleId);
++    }
++
++    @Override protected BoxCache.Saved parse(Cursor c) {
++        List<String[]> rows = new ArrayList<>();
++        List<int[]> colors = new ArrayList<>();
++        while (c.moveToNext()) {
++            rows.add(new String[] {str(c, "title"), str(c, "source"), str(c, "age").isEmpty() ? str(c, "meta") : str(c, "age"),
++                    str(c, "tag"), str(c, "tag_color")});
++            colors.add(new int[0]);
++        }
++        return BoxCache.Saved.of(rows, colors);
++    }
++
++    @Override protected void render(BoxCache.Saved data) {
++        items = data;
++        if (index >= items.rows.length) index = 0;
++        show();
++        BoxCache.save(ctx, cacheKey, data);
++    }
++
++    @Override protected void onTurn() {
++        if (items != null && items.rows.length > 1) {
++            HomeCards.crossfade((ViewGroup) box, () -> {
++                index = (index + 1) % items.rows.length;
++                show();
++            });
++        }
++    }
++
++    // row: title, source, detail, tag, tag colour
++    private void show() {
++        String[] it = items.rows[index];
++        BoxCache.unshimmer(box);
++        String tag = it[3].isEmpty() ? defaultTag : it[3];
++        int tagColor = defaultTagColor;
++        try {
++            if (!it[4].isEmpty()) tagColor = Integer.parseInt(it[4]);
++        } catch (NumberFormatException ignored) { /* the default colour */ }
++        SpannableStringBuilder s = new SpannableStringBuilder(tag);
++        s.setSpan(new ForegroundColorSpan(tagColor), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        for (String part : new String[] {it[1], it[2]}) if (!part.isEmpty()) s.append("  ·  ").append(part.replace("  ", " "));
++        label.setText(s);
++        title.setText(it[0]);
++        box.setVisibility(View.VISIBLE);
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/NiftyBox.java b/launcher/app/src/main/java/com/gathin/tvhome/NiftyBox.java
+new file mode 100644
+index 00000000..1344532e
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/NiftyBox.java
+@@ -0,0 +1,125 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.os.Handler;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Home markets card: one page per row the add-on publishes (NIFTY 50, then gold), crossfading every 10 seconds.
++ * Each page is a price with its day change, then three stat columns ("THU 26 / ▲0.3%", "1M / ▼12.7%").
++ */
++final class NiftyBox extends ProviderBox {
++    private static final String KEY = "nifty";
++    private static final long REFRESH_MS = 30 * 60 * 1000;
++    private static final long PAGE_MS = 10 * 1000;
++
++    private final TextView label, dots, price, change;
++    private final LinearLayout stats;
++    private BoxCache.Saved pages;
++    private int page;
++
++    private NiftyBox(Context ctx, Handler main, View box) {
++        super(ctx, main, box, "com.adarsh.f1hub.nifty", REFRESH_MS, PAGE_MS);
++        label = box.findViewById(R.id.nfLabel);
++        dots = box.findViewById(R.id.nfDots);
++        price = box.findViewById(R.id.nfPrice);
++        change = box.findViewById(R.id.nfChange);
++        stats = box.findViewById(R.id.nfStats);
++        pages = BoxCache.load(ctx, KEY);
++        if (pages != null) {
++            show();
++        } else {
++            placeholder();
++        }
++    }
++
++    /** Null when the layout has no card or the add-on is not installed. */
++    static NiftyBox create(Context ctx, Handler main, View box) {
++        return box == null || box.findViewById(R.id.nfStats) == null || !addonInstalled(ctx) ? null
++                : new NiftyBox(ctx, main, box);
++    }
++
++    @Override protected BoxCache.Saved parse(Cursor c) {
++        List<String[]> rows = new ArrayList<>();
++        List<int[]> colors = new ArrayList<>();
++        while (c.moveToNext()) {
++            rows.add(new String[] {str(c, "price"), str(c, "change"), str(c, "label"),
++                    str(c, "d1_text"), str(c, "d2_text"), str(c, "d3_text")});
++            colors.add(new int[] {color(c, "color"), color(c, "d1_color"), color(c, "d2_color"), color(c, "d3_color")});
++        }
++        return BoxCache.Saved.of(rows, colors);
++    }
++
++    @Override protected void render(BoxCache.Saved data) {
++        pages = data;
++        if (page >= pages.rows.length) page = 0;
++        show();
++        BoxCache.save(ctx, KEY, data);
++    }
++
++    @Override protected void onTurn() {
++        if (pages != null && pages.rows.length > 1) {
++            HomeCards.crossfade((ViewGroup) box, () -> {
++                page = (page + 1) % pages.rows.length;
++                show();
++            });
++        }
++    }
++
++    private void placeholder() {
++        label.setText("NIFTY 50");
++        price.setText("00,000");
++        change.setText("▼ 0.00%");
++        change.setTextColor(HomeCards.DIM);
++        HomeCards.bindStats(stats, new String[] {"MON", "TUE", "WED"}, new String[] {"▲ 0.0%", "▲ 0.0%", "▲ 0.0%"},
++                new int[] {HomeCards.DIM, HomeCards.DIM, HomeCards.DIM});
++        BoxCache.shimmer(box);
++    }
++
++    // page: price, change, label, d1, d2, d3; each dN is "LABEL  VALUE" (the value after the last double space)
++    private void show() {
++        String[] f = pages.rows[page];
++        int[] colors = pages.colors[page];
++        if (f[0].isEmpty()) return;
++        BoxCache.unshimmer(box);
++        label.setText(f[2]);
++        price.setText(f[0]);
++        change.setText(f[1]);
++        change.setTextColor(colors[0]);
++        String[] labels = new String[3], values = new String[3];
++        for (int k = 0; k < 3; k++) {
++            String d = f[3 + k];
++            int cut = d.lastIndexOf("  ");
++            labels[k] = cut < 0 ? "" : d.substring(0, cut).trim();
++            values[k] = cut < 0 ? d : d.substring(cut).trim();
++        }
++        HomeCards.bindStats(stats, labels, values, new int[] {colors[1], colors[2], colors[3]});
++        showDots();
++        box.setVisibility(View.VISIBLE);
++    }
++
++    private void showDots() {
++        int n = pages.rows.length;
++        if (n < 2) {
++            dots.setText("");
++            return;
++        }
++        SpannableStringBuilder s = new SpannableStringBuilder();
++        for (int k = 0; k < n; k++) {
++            int start = s.length();
++            s.append("●");
++            s.setSpan(new ForegroundColorSpan(k == page ? 0xE6FFFFFF : 0x40FFFFFF), start, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        }
++        dots.setText(s);
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ProviderBox.java b/launcher/app/src/main/java/com/gathin/tvhome/ProviderBox.java
+new file mode 100644
+index 00000000..2b030fec
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/ProviderBox.java
+@@ -0,0 +1,152 @@
++package com.gathin.tvhome;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.database.ContentObserver;
++import android.database.Cursor;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
++import android.view.View;
++
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.RejectedExecutionException;
++
++/**
++ * A Home box that shows text an installed add-on publishes through a content provider (weather, markets, news,
++ * watch-next). The launcher stays offline: it only reads the add-on's cache while Home is on screen.
++ *
++ * What this base does, once, for every box:
++ *   - reads off the main thread, and renders on it;
++ *   - re-reads when the add-on says it has fresh data (a ContentObserver), with a slow timer as a safety net;
++ *   - until the add-on has answered this Home visit, asks again every 30 seconds (it may still be starting);
++ *   - optionally turns a page on a timer, for boxes that rotate through several rows.
++ * A subclass parses a Cursor into {@link BoxCache.Saved} and renders it; BoxCache keeps the last copy so a box can
++ * draw on its first frame.
++ */
++abstract class ProviderBox {
++    static final String ADDON_PACKAGE = "com.adarsh.f1hub";
++    private static final long RETRY_MS = 30 * 1000;
++
++    protected final Context ctx;
++    protected final Handler main;
++    protected final View box;
++    private final Uri uri;
++    private final long refreshMs;
++    private final long turnMs;
++    private final ExecutorService io = Executors.newSingleThreadExecutor();
++    private final ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
++        @Override public void onChange(boolean selfChange) {
++            read();
++        }
++    };
++    private boolean observing;
++    private boolean gotFresh;
++
++    private final Runnable tick = new Runnable() {
++        @Override public void run() {
++            read();
++            main.postDelayed(this, gotFresh ? refreshMs : RETRY_MS);
++        }
++    };
++    private final Runnable turn = new Runnable() {
++        @Override public void run() {
++            onTurn();
++            main.postDelayed(this, turnMs);
++        }
++    };
++
++    /** @param turnMs how often {@link #onTurn()} runs while Home is on screen; 0 for a box that does not rotate */
++    ProviderBox(Context ctx, Handler main, View box, String authority, long refreshMs, long turnMs) {
++        this.ctx = ctx;
++        this.main = main;
++        this.box = box;
++        this.uri = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(authority).appendPath("now").build();
++        this.refreshMs = refreshMs;
++        this.turnMs = turnMs;
++    }
++
++    /** True when the add-on is installed: a box is only created then, so it never shows an empty shell. */
++    static boolean addonInstalled(Context ctx) {
++        try {
++            ctx.getPackageManager().getApplicationInfo(ADDON_PACKAGE, 0);
++            return true;
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    /** Runs on a background thread. Null or an empty result keeps what is on screen. */
++    protected abstract BoxCache.Saved parse(Cursor c);
++
++    /** Runs on the main thread with fresh data. */
++    protected abstract void render(BoxCache.Saved data);
++
++    /** Runs every turnMs on the main thread. */
++    protected void onTurn() {}
++
++    final void start() {
++        gotFresh = false;
++        if (!observing) {
++            try {
++                ctx.getContentResolver().registerContentObserver(uri, true, observer);
++                observing = true;
++            } catch (RuntimeException ignored) { /* the add-on went away; the timer still polls */ }
++        }
++        main.removeCallbacks(tick);
++        main.post(tick);
++        if (turnMs > 0) {
++            main.removeCallbacks(turn);
++            main.postDelayed(turn, turnMs);
++        }
++    }
++
++    final void stop() {
++        if (observing) {
++            ctx.getContentResolver().unregisterContentObserver(observer);
++            observing = false;
++        }
++        main.removeCallbacks(tick);
++        main.removeCallbacks(turn);
++    }
++
++    final void shutdown() {
++        stop();
++        io.shutdownNow();
++    }
++
++    private void read() {
++        try {
++            io.execute(() -> {
++                BoxCache.Saved data;
++                try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
++                    data = c == null ? null : parse(c);
++                } catch (RuntimeException gone) {
++                    return; // the add-on went away mid-query: keep what is on screen
++                }
++                if (data == null || data.rows.length == 0) return;
++                main.post(() -> {
++                    gotFresh = true;
++                    render(data);
++                });
++            });
++        } catch (RejectedExecutionException shutDown) {
++            // Home is being destroyed.
++        }
++    }
++
++    // ----- cursor helpers for subclasses
++
++    protected static String str(Cursor c, String col) {
++        int i = c.getColumnIndex(col);
++        String v = i < 0 ? null : c.getString(i);
++        return v == null ? "" : v;
++    }
++
++    protected static int color(Cursor c, String col) {
++        int i = c.getColumnIndex(col);
++        return i < 0 ? 0xFFB0B5BF : c.getInt(i);
++    }
++}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/WallpaperMood.java b/launcher/app/src/main/java/com/gathin/tvhome/WallpaperMood.java
+index a6f6979a..d7f8bcdc 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/WallpaperMood.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/WallpaperMood.java
+@@ -10,18 +10,22 @@ import java.util.Set;
+ 
+ /**
+  * wallpaper_moods: which group of a rotating wallpaper collection fits the time of day. Morning from sunrise to noon,
+- * evening until half an hour after sunset, night the rest. The sun is the one at config.xml's latitude and longitude,
++ * evening until half an hour after sunset, night the rest. A theme that also names an "afternoon" group splits the
++ * evening: afternoon until an hour before sunset, then evening (golden hour and dusk); without one, evening starts at
++ * noon as before. The sun is the one at config.xml's latitude and longitude,
+  * worked out offline by {@link Sun} as the sky does, or 07:00 and 18:30 without a place. A group that is missing, or
+  * has none of the collection's pictures, falls back to the whole collection.
+  */
+ final class WallpaperMood {
+-    static final String MORNING = "morning", EVENING = "evening", NIGHT = "night";
+-    static final String[] ALL = {MORNING, EVENING, NIGHT};
++    static final String MORNING = "morning", AFTERNOON = "afternoon", EVENING = "evening", NIGHT = "night";
++    static final String[] ALL = {MORNING, AFTERNOON, EVENING, NIGHT};
+     /** Sunrise and sunset in minutes of the day, without a place (or where the sun does not rise or set that day). */
+     static final int DEFAULT_SUNRISE = 7 * 60, DEFAULT_SUNSET = 18 * 60 + 30;
+     private static final int NOON = 12 * 60;
+     /** Evening lasts this long after sunset, while the sky still glows. */
+     private static final int DUSK_MINUTES = 30;
++    /** With an afternoon group, evening (golden hour) starts this long before sunset. */
++    private static final int GOLDEN_MINUTES = 60;
+ 
+     private WallpaperMood() {
+     }
+@@ -46,6 +50,16 @@ final class WallpaperMood {
+         return times != null ? times : new int[]{DEFAULT_SUNRISE, DEFAULT_SUNSET};
+     }
+ 
++    /**
++     * The mood's pictures at this minute: {@link #timeOfDay}, with the evening split at golden hour when the theme
++     * has an afternoon group.
++     */
++    static List<File> pick(List<File> all, Map<String, Set<String>> groups, int minute, int sunrise, int sunset) {
++        String mood = timeOfDay(minute, sunrise, sunset);
++        if (EVENING.equals(mood) && groups.containsKey(AFTERNOON) && minute < sunset - GOLDEN_MINUTES) mood = AFTERNOON;
++        return select(all, groups, mood);
++    }
++
+     /** The pictures in the mood's group, in the collection's order; all of them when the group has none. */
+     static List<File> select(List<File> all, Map<String, Set<String>> groups, String mood) {
+         Set<String> names = groups.get(mood);
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/WallpaperPlayer.java b/launcher/app/src/main/java/com/gathin/tvhome/WallpaperPlayer.java
+index 1d52a51c..b6944e36 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/WallpaperPlayer.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/WallpaperPlayer.java
+@@ -158,7 +158,7 @@ final class WallpaperPlayer {
+             sunDay = now.toLocalDate();
+             sun = WallpaperMood.sun(sunDay, latitude, longitude, ZoneId.systemDefault());
+         }
+-        return WallpaperMood.select(files, moods, WallpaperMood.timeOfDay(now.getHour() * 60 + now.getMinute(), sun[0], sun[1]));
++        return WallpaperMood.pick(files, moods, now.getHour() * 60 + now.getMinute(), sun[0], sun[1]);
+     }
+ 
+     void close() {
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/WeatherBox.java b/launcher/app/src/main/java/com/gathin/tvhome/WeatherBox.java
+new file mode 100644
+index 00000000..3c1afa51
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/WeatherBox.java
+@@ -0,0 +1,80 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.os.Handler;
++import android.view.View;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++/** Home weather card: the temperature and sky now, air quality, and the next two days. */
++final class WeatherBox extends ProviderBox {
++    private static final String KEY = "weather";
++    private static final long REFRESH_MS = 60 * 60 * 1000;
++
++    private final TextView city, temp, cond, aqi, symbol;
++    private final LinearLayout stats;
++
++    private WeatherBox(Context ctx, Handler main, View box) {
++        super(ctx, main, box, "com.adarsh.f1hub.weather", REFRESH_MS, 0);
++        city = box.findViewById(R.id.wxCity);
++        temp = box.findViewById(R.id.wxTemp);
++        cond = box.findViewById(R.id.wxCond);
++        aqi = box.findViewById(R.id.wxAqi);
++        symbol = box.findViewById(R.id.wxSymbol);
++        stats = box.findViewById(R.id.wxStats);
++        BoxCache.Saved saved = BoxCache.load(ctx, KEY);
++        if (saved != null) {
++            apply(saved.rows[0], saved.colors[0][0]);   // first frame: what it showed last time
++        } else {
++            placeholder();                              // very first run: a shimmer at the real size
++        }
++    }
++
++    /** Null when the layout has no card or the add-on is not installed. */
++    static WeatherBox create(Context ctx, Handler main, View box) {
++        return box == null || box.findViewById(R.id.wxStats) == null || !addonInstalled(ctx) ? null
++                : new WeatherBox(ctx, main, box);
++    }
++
++    @Override protected BoxCache.Saved parse(Cursor c) {
++        if (!c.moveToFirst()) return null;
++        String[] f = {str(c, "city"), str(c, "temp"), str(c, "cond"), str(c, "symbol"), str(c, "aqi"), str(c, "aqi_label"),
++                str(c, "d1_name"), str(c, "d1_text"), str(c, "d1_sym"), str(c, "d2_name"), str(c, "d2_text"), str(c, "d2_sym")};
++        return f[1].isEmpty() ? null : new BoxCache.Saved(new String[][] {f}, new int[][] {{color(c, "aqi_color")}});
++    }
++
++    @Override protected void render(BoxCache.Saved data) {
++        apply(data.rows[0], data.colors[0][0]);
++        BoxCache.save(ctx, KEY, data);
++    }
++
++    private void placeholder() {
++        city.setText("Bengaluru");
++        temp.setText("00°");
++        cond.setText("Overcast");
++        aqi.setText(HomeCards.dot(HomeCards.DIM, "AQI 00"));
++        symbol.setText("☁");
++        HomeCards.bindStats(stats, new String[] {"SUN", "MON"}, new String[] {"00° / 00°", "00° / 00°"},
++                new int[] {HomeCards.DIM, HomeCards.DIM});
++        BoxCache.shimmer(box);
++    }
++
++    // f: city, temp, cond, symbol, aqi, aqi_label, d1_name, d1_text, d1_sym, d2_name, d2_text, d2_sym
++    private void apply(String[] f, int aqiColor) {
++        BoxCache.unshimmer(box);
++        city.setText(f[0]);
++        temp.setText(f[1]);
++        cond.setText(f[2]);
++        symbol.setText(f[3]);
++        if (f[4].isEmpty()) {
++            aqi.setVisibility(View.GONE);
++        } else {
++            aqi.setText(HomeCards.dot(aqiColor, "AQI " + f[4] + " · " + f[5]));
++            aqi.setVisibility(View.VISIBLE);
++        }
++        HomeCards.bindStats(stats, new String[] {f[6], f[9]}, new String[] {f[8] + "  " + f[7], f[11] + "  " + f[10]},
++                new int[] {HomeCards.VALUE, HomeCards.VALUE});
++        box.setVisibility(View.VISIBLE);
++    }
++}
+diff --git a/launcher/app/src/main/res/drawable/card.xml b/launcher/app/src/main/res/drawable/card.xml
+new file mode 100644
+index 00000000..e7656f2f
+--- /dev/null
++++ b/launcher/app/src/main/res/drawable/card.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The one Home card material: smoked glass, a touch lighter at the top, with a hairline edge. Dark enough to keep
++     text legible over a bright or busy photo wallpaper; no colour of its own. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <gradient android:angle="270" android:startColor="#80141820" android:endColor="#99080A10" />
++    <stroke android:width="1dp" android:color="#26FFFFFF" />
++    <corners android:radius="22dp" />
++</shape>
+diff --git a/launcher/app/src/main/res/drawable/race_bar.xml b/launcher/app/src/main/res/drawable/race_bar.xml
+index cd42c6bb..b5945fc1 100644
+--- a/launcher/app/src/main/res/drawable/race_bar.xml
++++ b/launcher/app/src/main/res/drawable/race_bar.xml
+@@ -1,5 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+     <solid android:color="#FFFF3B2F" />
+-    <corners android:radius="1.5dp" />
+ </shape>
+diff --git a/launcher/app/src/main/res/layout/activity_main.xml b/launcher/app/src/main/res/layout/activity_main.xml
+index 4dd006b4..d2b8103d 100644
+--- a/launcher/app/src/main/res/layout/activity_main.xml
++++ b/launcher/app/src/main/res/layout/activity_main.xml
+@@ -30,78 +30,267 @@
+         android:layout_height="match_parent"
+         android:alpha="0" />
+ 
+-    <!-- Race-weekend panel (a theme's race_calendar, see RaceWeekend): in the free space under the clock,
+-         shown only from shortly before a weekend's first session until the race is over. Updated once a
+-         minute with the clock, never animated. -->
++    <!-- Info row under the clock: race weekend, markets and weather. One card material and one anatomy for all three:
++         a small caps label, one big primary line, then a row of small stat columns (HomeCards.bindStats). A card that
++         is off (no race weekend, add-on missing) drops out and the others share its room. -->
+     <LinearLayout
+-        android:id="@+id/racePanel"
+-        android:layout_width="wrap_content"
++        android:id="@+id/infoRow"
++        android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:layout_gravity="top|left"
+         android:layout_marginStart="60dp"
+-        android:layout_marginTop="158dp"
+-        android:orientation="vertical"
+-        android:focusable="false"
+-        android:importantForAccessibility="no"
+-        android:visibility="gone">
++        android:layout_marginEnd="60dp"
++        android:layout_marginTop="112dp"
++        android:orientation="horizontal">
+ 
++        <!-- Race-weekend panel (a theme's race_calendar, see RaceWeekend), shown only from shortly before a
++             weekend's first session until the race is over. Updated once a minute with the clock. -->
+         <LinearLayout
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:orientation="horizontal"
+-            android:gravity="center_vertical">
++            android:id="@+id/racePanel"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1.5"
++            android:layout_marginEnd="14dp"
++            android:visibility="gone">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal"
++                android:gravity="center_vertical">
+ 
+-            <!-- A short kerb-red bar, the panel's one accent. -->
+-            <View
+-                android:layout_width="3dp"
+-                android:layout_height="13dp"
+-                android:layout_marginEnd="10dp"
+-                android:id="@+id/raceBar"
+-                android:background="@drawable/race_bar" />
++                <View
++                    android:id="@+id/raceBar"
++                    android:layout_width="6dp"
++                    android:layout_height="6dp"
++                    android:layout_marginEnd="8dp"
++                    android:background="@drawable/race_bar" />
++
++                <TextView
++                    android:id="@+id/raceKicker"
++                    style="@style/HomeCardLabel"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content" />
++            </LinearLayout>
+ 
+             <TextView
+-                android:id="@+id/raceKicker"
++                android:id="@+id/raceHeadline"
++                style="@style/HomeCardPrimary"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+-                android:singleLine="true"
+-                android:textColor="#B3FFFFFF"
+-                android:textSize="12sp"
+-                android:fontFamily="@string/font_medium"
+-                android:letterSpacing="0.22"
+-                android:textAllCaps="true" />
++                android:layout_marginTop="10dp" />
++
++            <LinearLayout
++                android:id="@+id/raceSessions"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="14dp"
++                android:orientation="horizontal" />
++
++            <!-- game_day: one dot per turn when the panel rotates between games (and the F1 weekend). -->
++            <LinearLayout
++                android:id="@+id/racePager"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="10dp"
++                android:orientation="horizontal"
++                android:visibility="gone" />
+         </LinearLayout>
+ 
+-        <TextView
+-            android:id="@+id/raceHeadline"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp"
+-            android:singleLine="true"
+-            android:textColor="#FFFFFFFF"
+-            android:textSize="34sp"
+-            android:fontFamily="@string/font_light"
+-            android:letterSpacing="-0.01"
+-            android:includeFontPadding="false" />
++        <!-- Markets: NIFTY 50, then gold, turning every 10 seconds (NiftyBox). -->
++        <LinearLayout
++            android:id="@+id/niftyBox"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:layout_marginEnd="14dp"
++            android:visibility="gone">
+ 
+-        <TextView
+-            android:id="@+id/raceSessions"
+-            android:layout_width="wrap_content"
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal"
++                android:gravity="center_vertical">
++
++                <TextView
++                    android:id="@+id/nfLabel"
++                    style="@style/HomeCardLabel"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1" />
++
++                <TextView
++                    android:id="@+id/nfDots"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="8dp"
++                    android:textColor="#FFFFFFFF"
++                    android:textSize="9sp"
++                    android:letterSpacing="0.3" />
++            </LinearLayout>
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="10dp"
++                android:orientation="horizontal"
++                android:baselineAligned="true">
++
++                <TextView
++                    android:id="@+id/nfPrice"
++                    style="@style/HomeCardPrimary"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content" />
++
++                <TextView
++                    android:id="@+id/nfChange"
++                    style="@style/HomeCardSecondary"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="10dp" />
++            </LinearLayout>
++
++            <LinearLayout
++                android:id="@+id/nfStats"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="14dp"
++                android:orientation="horizontal" />
++        </LinearLayout>
++
++        <!-- Weather: now, air quality and the next two days (WeatherBox). -->
++        <LinearLayout
++            android:id="@+id/weatherBox"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:visibility="gone">
++
++            <TextView
++                android:id="@+id/wxCity"
++                style="@style/HomeCardLabel"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content" />
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="10dp"
++                android:orientation="horizontal"
++                android:gravity="center_vertical">
++
++                <TextView
++                    android:id="@+id/wxTemp"
++                    style="@style/HomeCardPrimary"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content" />
++
++                <LinearLayout
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:layout_marginStart="12dp"
++                    android:orientation="vertical">
++
++                    <TextView
++                        android:id="@+id/wxCond"
++                        style="@style/HomeCardSecondary"
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content" />
++
++                    <TextView
++                        android:id="@+id/wxAqi"
++                        style="@style/HomeCardSecondary"
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="1dp"
++                        android:textSize="11sp" />
++                </LinearLayout>
++
++                <TextView
++                    android:id="@+id/wxSymbol"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:textSize="24sp"
++                    android:includeFontPadding="false" />
++            </LinearLayout>
++
++            <LinearLayout
++                android:id="@+id/wxStats"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="14dp"
++                android:orientation="horizontal" />
++        </LinearLayout>
++    </LinearLayout>
++
++    <!-- Second row: AI news and watch next, side by side, one row at a time each (NewsBox). They ride up and fade
++         as the grid scrolls, so the rising dock never overlaps them. -->
++    <LinearLayout
++        android:id="@+id/stripRow"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_gravity="top|left"
++        android:layout_marginStart="60dp"
++        android:layout_marginEnd="60dp"
++        android:layout_marginTop="256dp"
++        android:orientation="horizontal">
++
++        <LinearLayout
++            android:id="@+id/newsStrip"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="12dp"
+-            android:singleLine="true"
+-            android:textColor="#99FFFFFF"
+-            android:textSize="12sp"
+-            android:fontFamily="@string/font_medium"
+-            android:letterSpacing="0.12" />
++            android:layout_weight="1"
++            android:layout_marginEnd="14dp"
++            android:paddingTop="14dp"
++            android:paddingBottom="14dp"
++            android:visibility="gone">
++
++            <TextView
++                android:id="@+id/newsLabel"
++                style="@style/HomeCardLabel"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content" />
++
++            <TextView
++                android:id="@+id/newsTitle"
++                style="@style/HomeCardPrimary"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:textSize="17sp"
++                android:fontFamily="@string/font_regular" />
++        </LinearLayout>
+ 
+-        <!-- game_day: one dot per turn when the panel rotates between games (and the F1 weekend). -->
+         <LinearLayout
+-            android:id="@+id/racePager"
+-            android:layout_width="wrap_content"
++            android:id="@+id/watchStrip"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="12dp"
+-            android:orientation="horizontal"
+-            android:visibility="gone" />
++            android:layout_weight="1"
++            android:paddingTop="14dp"
++            android:paddingBottom="14dp"
++            android:visibility="gone">
++
++            <TextView
++                android:id="@+id/watchLabel"
++                style="@style/HomeCardLabel"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content" />
++
++            <TextView
++                android:id="@+id/watchTitle"
++                style="@style/HomeCardPrimary"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:textSize="17sp"
++                android:fontFamily="@string/font_regular" />
++        </LinearLayout>
+     </LinearLayout>
+ 
+     <!-- Cinematic top shelf: darkens the edge behind the shelf and the lower half, so the text and the
+diff --git a/launcher/app/src/main/res/values/config.xml b/launcher/app/src/main/res/values/config.xml
+index a32a1068..215dc68f 100644
+--- a/launcher/app/src/main/res/values/config.xml
++++ b/launcher/app/src/main/res/values/config.xml
+@@ -18,10 +18,12 @@
+ 
+     <!-- Apps pinned to the dock row at the bottom, in this order. Missing apps are skipped. -->
+     <string-array name="dock_apps">
++        <item>com.google.android.youtube.tv</item>
+         <item>com.netflix.ninja</item>
+         <item>com.amazon.amazonvideo.livingroom</item>
+-        <item>com.google.android.youtube.tv</item>
+         <item>in.startv.hotstar</item>
++        <item>com.apple.atve.androidtv.appletv</item>
++        <item>com.formulaone.production</item>
+     </string-array>
+     <!-- With fewer dock_apps than columns (or a dock app that is not installed), the free dock slots take
+          the first grid apps, so the dock never shows a gap. false leaves them empty (#162); a theme can
+@@ -35,7 +37,7 @@
+     </string-array>
+ 
+     <!-- The TV's Live TV / tuner app, offered at the end of the Inputs menu. Leave empty to omit. -->
+-    <string name="live_tv_package" translatable="false">com.mediatek.wwtv.tvcenter</string>
++    <string name="live_tv_package" translatable="false">com.heytap.tv.livetv</string>
+ 
+     <!-- Open the Live TV app above the first time Home comes up after the TV is switched on, for sets that are
+          mostly used for broadcast TV. Once per boot: Home after that stays Home. Can also be set with
+@@ -421,7 +423,7 @@
+ 
+     <!-- Tiles per row in the grid; the dock always has this many slots. Tiles are 180dp wide at 4 columns and
+          shrink to fit from 5 up (about 144dp at 5, 117dp at 6 on a 1080p TV). -->
+-    <integer name="columns">4</integer>
++    <integer name="columns">6</integer>
+ 
+     <!-- Basic motion is on; advanced effects are opt-in in the launcher's own Settings screen. -->
+     <bool name="animations">true</bool>
+@@ -496,8 +498,8 @@
+     <!-- Where the TV is, in decimal degrees, so the sky's sunrise and sunset glows follow the real sun
+          (computed on the TV, no network). Empty: a fixed temperate day, sunset glow around 19:00.
+          Vilnius: 54.69 and 25.28. -->
+-    <string name="latitude" translatable="false"></string>
+-    <string name="longitude" translatable="false"></string>
++    <string name="latitude" translatable="false">12.97</string>
++    <string name="longitude" translatable="false">77.59</string>
+ 
+     <!-- Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its
+          colour; the shelf gets a larger name, a "Last opened" line (from the apps Home opened) and dock position
+diff --git a/launcher/app/src/main/res/values/ids_shimmer.xml b/launcher/app/src/main/res/values/ids_shimmer.xml
+new file mode 100644
+index 00000000..40a20a6e
+--- /dev/null
++++ b/launcher/app/src/main/res/values/ids_shimmer.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <item name="shimmerAnimator" type="id" />
++</resources>
+diff --git a/launcher/app/src/main/res/values/styles_home_cards.xml b/launcher/app/src/main/res/values/styles_home_cards.xml
+new file mode 100644
+index 00000000..f7dbddca
+--- /dev/null
++++ b/launcher/app/src/main/res/values/styles_home_cards.xml
+@@ -0,0 +1,44 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Type for the Home cards: every card uses the same three levels, so they line up and read alike. -->
++<resources>
++    <style name="HomeCard">
++        <item name="android:background">@drawable/card</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
++        <item name="android:paddingTop">16dp</item>
++        <item name="android:paddingBottom">16dp</item>
++        <item name="android:orientation">vertical</item>
++        <item name="android:focusable">false</item>
++        <item name="android:importantForAccessibility">no</item>
++    </style>
++
++    <!-- Small caps label: what the card is about. -->
++    <style name="HomeCardLabel">
++        <item name="android:textColor">#8CFFFFFF</item>
++        <item name="android:textSize">10sp</item>
++        <item name="android:fontFamily">@string/font_medium</item>
++        <item name="android:letterSpacing">0.16</item>
++        <item name="android:textAllCaps">true</item>
++        <item name="android:singleLine">true</item>
++        <item name="android:ellipsize">end</item>
++    </style>
++
++    <!-- The one big number or line of the card. -->
++    <style name="HomeCardPrimary">
++        <item name="android:textColor">#FFFFFFFF</item>
++        <item name="android:textSize">26sp</item>
++        <item name="android:fontFamily">@string/font_light</item>
++        <item name="android:includeFontPadding">false</item>
++        <item name="android:singleLine">true</item>
++        <item name="android:ellipsize">end</item>
++    </style>
++
++    <!-- Supporting text next to or under the primary. -->
++    <style name="HomeCardSecondary">
++        <item name="android:textColor">#BFFFFFFF</item>
++        <item name="android:textSize">13sp</item>
++        <item name="android:fontFamily">@string/font_medium</item>
++        <item name="android:singleLine">true</item>
++        <item name="android:ellipsize">end</item>
++    </style>
++</resources>
+diff --git a/launcher/app/src/test/java/com/gathin/tvhome/WallpaperMoodTest.java b/launcher/app/src/test/java/com/gathin/tvhome/WallpaperMoodTest.java
+index d73769c8..622b121c 100644
+--- a/launcher/app/src/test/java/com/gathin/tvhome/WallpaperMoodTest.java
++++ b/launcher/app/src/test/java/com/gathin/tvhome/WallpaperMoodTest.java
+@@ -73,4 +73,19 @@ public class WallpaperMoodTest {
+         assertEquals(all, WallpaperMood.select(all, groups, WallpaperMood.EVENING));   // no group at all
+         assertEquals(all, WallpaperMood.select(all, Collections.emptyMap(), WallpaperMood.NIGHT));
+     }
++
++    @Test
++    public void anAfternoonGroupSplitsTheEveningAtGoldenHour() {
++        List<File> all = files("sky.jpg", "gold.jpg", "space.jpg");
++        Map<String, Set<String>> groups = new HashMap<>();
++        groups.put(WallpaperMood.AFTERNOON, Collections.singleton("sky.jpg"));
++        groups.put(WallpaperMood.EVENING, Collections.singleton("gold.jpg"));
++        assertEquals(Collections.singletonList("sky.jpg"), names(WallpaperMood.pick(all, groups, 12 * 60, RISE, SET)));
++        assertEquals(Collections.singletonList("sky.jpg"), names(WallpaperMood.pick(all, groups, SET - 61, RISE, SET)));
++        assertEquals(Collections.singletonList("gold.jpg"), names(WallpaperMood.pick(all, groups, SET - 60, RISE, SET)));
++        assertEquals(Collections.singletonList("gold.jpg"), names(WallpaperMood.pick(all, groups, SET + 29, RISE, SET)));
++        // no afternoon group: the evening group from noon, as before
++        groups.remove(WallpaperMood.AFTERNOON);
++        assertEquals(Collections.singletonList("gold.jpg"), names(WallpaperMood.pick(all, groups, 12 * 60, RISE, SET)));
++    }
+ }
