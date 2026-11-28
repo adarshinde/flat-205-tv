@@ -1,8 +1,8 @@
 diff --git a/launcher/app/src/main/AndroidManifest.xml b/launcher/app/src/main/AndroidManifest.xml
-index ca18afa9..8df40980 100644
+index ca18afa9..b61709fd 100644
 --- a/launcher/app/src/main/AndroidManifest.xml
 +++ b/launcher/app/src/main/AndroidManifest.xml
-@@ -25,6 +25,12 @@
+@@ -25,6 +25,13 @@
      <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
           apps that declare a module card (docs/specs/card.md). -->
      <queries>
@@ -12,6 +12,7 @@ index ca18afa9..8df40980 100644
 +        <provider android:authorities="com.adarsh.f1hub.nifty" />
 +        <provider android:authorities="com.adarsh.f1hub.news" />
 +        <provider android:authorities="com.adarsh.f1hub.watch" />
++        <provider android:authorities="com.adarsh.f1hub.whatson" />
          <!-- The standard settings handlers, so package visibility doesn't hide them and send the pills to a vendor fallback by mistake. -->
          <intent>
              <action android:name="android.settings.SETTINGS" />
@@ -136,10 +137,10 @@ index 116d443e..c67ff588 100644
      private void moveClock() {
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java b/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java
 new file mode 100644
-index 00000000..65656ee0
+index 00000000..2a322ac9
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/HomeCards.java
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +package com.gathin.tvhome;
 +
 +import android.content.Context;
@@ -199,6 +200,8 @@ index 00000000..65656ee0
 +        value.setTypeface(medium);
 +        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 +        value.setSingleLine(true);
++        value.setEllipsize(android.text.TextUtils.TruncateAt.END);
++        value.setPadding(0, 0, Math.round(10 * ctx.getResources().getDisplayMetrics().density), 0);
 +        value.setGravity(Gravity.START);
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        lp.topMargin = Math.round(3 * ctx.getResources().getDisplayMetrics().density);
@@ -232,10 +235,10 @@ index 00000000..65656ee0
 +    }
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 9358c33b..fe89b252 100644
+index 9358c33b..2975e822 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-@@ -199,9 +199,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -199,9 +199,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private TextView stats;
      private List<RaceWeekend.Race> raceCalendar;
      private View racePanel;
@@ -247,17 +250,21 @@ index 9358c33b..fe89b252 100644
      private GameDay gameDay;
 +    /** The boxes that read an add-on's feed (weather, markets, AI news, watch next): started and stopped with Home. */
 +    private final List<ProviderBox> homeBoxes = new ArrayList<>();
++    /** What's on, in the race card's place when there is no race weekend; null without the add-on. */
++    private WhatsOnBox whatsOn;
 +    /** The news and watch-next row: it rides up and fades as the grid scrolls, so the rising dock never overlaps it. */
 +    private View stripRow;
      private View raceBar;
      private LinearLayout racePager;
      private long rotationStart;
-@@ -587,6 +593,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -587,6 +595,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          raceBar = findViewById(R.id.raceBar);
          racePager = findViewById(R.id.racePager);
          gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
 +        stripRow = findViewById(R.id.stripRow);
++        whatsOn = WhatsOnBox.create(this, handler, findViewById(R.id.whatsOnBox));
 +        for (ProviderBox b : new ProviderBox[] {
++                whatsOn,
 +                WeatherBox.create(this, handler, findViewById(R.id.weatherBox)),
 +                NiftyBox.create(this, handler, findViewById(R.id.niftyBox)),
 +                NewsBox.create(this, handler, findViewById(R.id.newsStrip), "com.adarsh.f1hub.news", "AI", 0xFFB49CFF,
@@ -269,7 +276,7 @@ index 9358c33b..fe89b252 100644
          // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
          rotationStart = SystemClock.elapsedRealtime();
          showStats = cfg.showStats;
-@@ -798,6 +814,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -798,6 +818,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              });
          }
  
@@ -296,7 +303,7 @@ index 9358c33b..fe89b252 100644
          // Liquid feel: soft springs on the highlight's position.
          springX = new SpringAnimation(glass, new FloatPropertyCompat<View>("glassContentX") {
              @Override
-@@ -1153,6 +1189,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1153,6 +1193,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          }
          if (showStats) startStats();
          if (gameDay != null) gameDay.start();
@@ -304,7 +311,7 @@ index 9358c33b..fe89b252 100644
          sky.update();
          wallpaperPlayer.start();
          handler.postDelayed(minuteTick, MINUTE_MS);
-@@ -1339,6 +1376,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1339,6 +1380,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          startPending = null;   // leaving Home before the network came back: the boot's app stays closed
          stopStats();
          if (gameDay != null) gameDay.stop();
@@ -312,7 +319,7 @@ index 9358c33b..fe89b252 100644
          handler.removeCallbacks(turnTick);
          if (lamp != null) lamp.stop();
          cancelPendingFocusScroll();
-@@ -1407,6 +1445,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1407,6 +1449,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          RemoteKeys.release(this);
          cancelHoldOk();
          if (gameDay != null) gameDay.shutdown();
@@ -320,7 +327,20 @@ index 9358c33b..fe89b252 100644
          unregisterReceiver(packageReceiver);
          if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
          wallpaperPlayer.close();
-@@ -2914,26 +2953,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -2816,6 +2859,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+      * each team's next game takes a turn there, and the theme's F1 weekend is one more turn drawn as today.
+      */
+     private void updatePanel() {
++        updatePanelInner();
++        // What's on stands aside while the race card (or a game_day turn) holds the place.
++        if (whatsOn != null) whatsOn.setSuppressed(racePanel.getVisibility() == View.VISIBLE);
++    }
++
++    private void updatePanelInner() {
+         if (gameDay == null) {
+             updateRace();
+             return;
+@@ -2914,26 +2963,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              raceHeadline.setText(R.string.race_finished);
          }
  
@@ -905,6 +925,129 @@ index 00000000..3c1afa51
 +        box.setVisibility(View.VISIBLE);
 +    }
 +}
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/WhatsOnBox.java b/launcher/app/src/main/java/com/gathin/tvhome/WhatsOnBox.java
+new file mode 100644
+index 00000000..1e52e592
+--- /dev/null
++++ b/launcher/app/src/main/java/com/gathin/tvhome/WhatsOnBox.java
+@@ -0,0 +1,117 @@
++package com.gathin.tvhome;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.os.Handler;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Home "What's on" card in the race card's place: Bengaluru concerts and shows, and the coming Bollywood, Hollywood
++ * and OTT films, one per page, crossfading every 9 seconds. It stands aside while a race weekend is on
++ * ({@link #setSuppressed}), so the two never show together.
++ */
++final class WhatsOnBox extends ProviderBox {
++    private static final String KEY = "whatson";
++    private static final long REFRESH_MS = 3 * 60 * 60 * 1000;
++    private static final long PAGE_MS = 9 * 1000;
++
++    private final TextView label, dots, title, sub;
++    private final LinearLayout stats;
++    private BoxCache.Saved pages;
++    private int page;
++    private boolean suppressed;
++
++    private WhatsOnBox(Context ctx, Handler main, View box) {
++        super(ctx, main, box, "com.adarsh.f1hub.whatson", REFRESH_MS, PAGE_MS);
++        label = box.findViewById(R.id.woLabel);
++        dots = box.findViewById(R.id.woDots);
++        title = box.findViewById(R.id.woTitle);
++        sub = box.findViewById(R.id.woSub);
++        stats = box.findViewById(R.id.woStats);
++        pages = BoxCache.load(ctx, KEY);
++        if (pages != null) show();
++    }
++
++    /** Null when the layout has no card or the add-on is not installed. */
++    static WhatsOnBox create(Context ctx, Handler main, View box) {
++        return box == null || box.findViewById(R.id.woStats) == null || !addonInstalled(ctx) ? null
++                : new WhatsOnBox(ctx, main, box);
++    }
++
++    /** True while the race card holds this place. */
++    void setSuppressed(boolean suppressed) {
++        this.suppressed = suppressed;
++        box.setVisibility(!suppressed && pages != null ? View.VISIBLE : View.GONE);
++    }
++
++    @Override protected BoxCache.Saved parse(Cursor c) {
++        List<String[]> rows = new ArrayList<>();
++        List<int[]> colors = new ArrayList<>();
++        while (c.moveToNext()) {
++            rows.add(new String[] {str(c, "label"), str(c, "title"), str(c, "sub"), str(c, "s1l"), str(c, "s1v"),
++                    str(c, "s2l"), str(c, "s2v"), str(c, "s3l"), str(c, "s3v")});
++            colors.add(new int[] {color(c, "accent")});
++        }
++        return BoxCache.Saved.of(rows, colors);
++    }
++
++    @Override protected void render(BoxCache.Saved data) {
++        pages = data;
++        if (page >= pages.rows.length) page = 0;
++        show();
++        BoxCache.save(ctx, KEY, data);
++    }
++
++    @Override protected void onTurn() {
++        if (pages != null && pages.rows.length > 1 && !suppressed) {
++            HomeCards.crossfade((ViewGroup) box, () -> {
++                page = (page + 1) % pages.rows.length;
++                show();
++            });
++        }
++    }
++
++    // page: label, title, sub, s1 label, s1 value, s2 label, s2 value, s3 label, s3 value; colour: accent
++    private void show() {
++        String[] f = pages.rows[page];
++        label.setText(HomeCards.dot(pages.colors[page][0], f[0]));
++        // Long names step down in size; one that still does not fit scrolls as a ticker instead of being cut.
++        int n = f[1].length();
++        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, n <= 24 ? 26 : n <= 34 ? 22 : 19);
++        title.setText(f[1]);
++        title.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
++        title.setMarqueeRepeatLimit(-1);
++        title.setHorizontallyScrolling(true);
++        title.setSelected(true);   // a marquee runs only while its view is selected
++        sub.setText(f[2]);
++        sub.setVisibility(f[2].isEmpty() ? View.GONE : View.VISIBLE);
++        HomeCards.bindStats(stats, new String[] {f[3], f[5], f[7]}, new String[] {f[4], f[6], f[8]},
++                new int[] {HomeCards.VALUE, HomeCards.VALUE, HomeCards.VALUE});
++        showDots();
++        box.setVisibility(suppressed ? View.GONE : View.VISIBLE);
++    }
++
++    /** Where we are in the list: a short bar of dots, at most eight, the current one bright. */
++    private void showDots() {
++        int n = pages.rows.length;
++        SpannableStringBuilder s = new SpannableStringBuilder();
++        if (n > 1) {
++            int shown = Math.min(n, 8), at = n <= 8 ? page : page * 8 / n;
++            for (int k = 0; k < shown; k++) {
++                int start = s.length();
++                s.append("●");
++                s.setSpan(new ForegroundColorSpan(k == at ? 0xE6FFFFFF : 0x40FFFFFF), start, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            }
++        }
++        dots.setText(s);
++    }
++}
 diff --git a/launcher/app/src/main/res/drawable/card.xml b/launcher/app/src/main/res/drawable/card.xml
 new file mode 100644
 index 00000000..e7656f2f
@@ -931,10 +1074,10 @@ index cd42c6bb..b5945fc1 100644
 -    <corners android:radius="1.5dp" />
  </shape>
 diff --git a/launcher/app/src/main/res/layout/activity_main.xml b/launcher/app/src/main/res/layout/activity_main.xml
-index 4dd006b4..d2b8103d 100644
+index 4dd006b4..59625515 100644
 --- a/launcher/app/src/main/res/layout/activity_main.xml
 +++ b/launcher/app/src/main/res/layout/activity_main.xml
-@@ -30,78 +30,267 @@
+@@ -30,78 +30,333 @@
          android:layout_height="match_parent"
          android:alpha="0" />
  
@@ -1045,6 +1188,75 @@ index 4dd006b4..d2b8103d 100644
 -            android:fontFamily="@string/font_light"
 -            android:letterSpacing="-0.01"
 -            android:includeFontPadding="false" />
++        <!-- What's on: concerts, shows and coming films (WhatsOnBox), in the race card's place when there is no race
++             weekend. -->
++        <LinearLayout
++            android:id="@+id/whatsOnBox"
++            style="@style/HomeCard"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1.5"
++            android:layout_marginEnd="14dp"
++            android:visibility="gone">
+ 
+-        <TextView
+-            android:id="@+id/raceSessions"
+-            android:layout_width="wrap_content"
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal"
++                android:gravity="center_vertical">
++
++                <TextView
++                    android:id="@+id/woLabel"
++                    style="@style/HomeCardLabel"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1" />
++
++                <TextView
++                    android:id="@+id/woDots"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="8dp"
++                    android:textSize="9sp"
++                    android:letterSpacing="0.3" />
++            </LinearLayout>
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="10dp"
++                android:orientation="horizontal"
++                android:baselineAligned="true">
++
++                <TextView
++                    android:id="@+id/woTitle"
++                    style="@style/HomeCardPrimary"
++                    android:layout_width="0dp"
++                    android:layout_height="34dp"
++                    android:gravity="center_vertical|start"
++                    android:layout_weight="1"
++                    android:focusable="false" />
++
++                <TextView
++                    android:id="@+id/woSub"
++                    style="@style/HomeCardSecondary"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="12dp"
++                    android:maxWidth="220dp" />
++            </LinearLayout>
++
++            <LinearLayout
++                android:id="@+id/woStats"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="14dp"
++                android:orientation="horizontal" />
++        </LinearLayout>
++
 +        <!-- Markets: NIFTY 50, then gold, turning every 10 seconds (NiftyBox). -->
 +        <LinearLayout
 +            android:id="@+id/niftyBox"
@@ -1054,10 +1266,7 @@ index 4dd006b4..d2b8103d 100644
 +            android:layout_weight="1"
 +            android:layout_marginEnd="14dp"
 +            android:visibility="gone">
- 
--        <TextView
--            android:id="@+id/raceSessions"
--            android:layout_width="wrap_content"
++
 +            <LinearLayout
 +                android:layout_width="match_parent"
 +                android:layout_height="wrap_content"

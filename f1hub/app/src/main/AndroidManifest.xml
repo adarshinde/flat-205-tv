@@ -42,5 +42,9 @@
             android:name=".WatchProvider"
             android:authorities="com.adarsh.f1hub.watch"
             android:exported="true" />
+        <provider
+            android:name=".WhatsOnProvider"
+            android:authorities="com.adarsh.f1hub.whatson"
+            android:exported="true" />
     </application>
 </manifest>

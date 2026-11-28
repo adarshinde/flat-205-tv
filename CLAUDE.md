@@ -20,12 +20,15 @@ F1 Hub app (com.adarsh.f1hub)                  Launcher (com.gathin.tvhome, patc
   TileCache: disk + memory cache,                ProviderBox (base): reads a provider off the main thread,
     stale-while-revalidate, one low-priority      ContentObserver, 30 s retry until fresh, slow timer,
     refresh thread, offline/backoff aware         page turns
-  Providers (exported, read-only):               WeatherBox / NiftyBox / NewsBox (x2): render the cards
+  Providers (exported, read-only):               WeatherBox / NiftyBox / NewsBox (x2) /       render the cards; WhatsOnBox sits in the race
+    WhatsOnBox                                    card's place and is suppressed (setSuppressed)
+                                                  while racePanel is visible (see updatePanel)
     com.adarsh.f1hub.weather  WeatherProvider    BoxCache: the last shown data (draws on the first frame),
     com.adarsh.f1hub.nifty    NiftyProvider        plus the first-run shimmer
       (NIFTY row + gold row)                     HomeCards: stat columns, dot label, crossfade
     com.adarsh.f1hub.news     NewsProvider       Race card: upstream RaceWeekend, restyled as stat columns
     com.adarsh.f1hub.watch    WatchProvider
+    com.adarsh.f1hub.whatson  WhatsOnProvider  (events + films, one row per page)
   F1Activity: full-screen F1 page (OpenF1/Jolpica)
   Http: the one HTTP helper
 ```
@@ -73,9 +76,35 @@ add pictures.
 - The owner prefers quick iterations: change one thing, screenshot, show them. They decided to keep the original app
   banners in the dock; a glass-icon dock was tried and rejected.
 
+## What's on (WhatsOnProvider)
+
+- **Events:** District's Bengaluru listing pages (`music-in-bengaluru-book-tickets`, `comedy-shows-in-bengaluru-book-tickets`)
+  embed schema.org `Event` JSON-LD with 12 events each.
+  - "Big" means the venue matches arena, grounds, stadium, KTPO or palace, the name contains "tour", or the price
+    is ₹2,500 or more. Big shows are kept up to 6 months ahead.
+  - Other shows are kept only within 14 days, at ₹999 or more, and at most 3 of them.
+  - Recurring nights (end date more than 2 days after the start) are dropped.
+  - District stamps `offers.validFrom` with the page's own render time. Only a `validFrom` more than 6 hours away
+    is treated as a real ticket launch date.
+- **Films:** the release tables in Wikipedia's "List of Hindi films of <year>" and "List of American films of
+  <year>". The month and day cells use rowspans, which `parse()` carries down. A film counts only if its title
+  links to an article.
+  - Films are ranked by Wikipedia pageviews over the last 30 days.
+  - Kept: the top 3 Bollywood films with 50k+ views, the top 3 Hollywood cinema releases with 150k+, and the top 2
+    OTT releases with 50k+. A film is OTT when its distributor column names Netflix, Amazon MGM, Apple TV or
+    similar.
+  - The pageview calls are paced at 300 ms with backoff, because Wikimedia returns 429 when called too fast.
+- **Network:** never put identifying information (account names, repo URLs, emails) in the User-Agent or any request
+  sent to third parties.
+
 ## Ideas not done yet
 
 - A tile in the empty band above the dock while scrolling.
+- More What's on sources: BookMyShow, Bandsintown and Songkick all block plain requests (403/406). Indian OTT
+  originals in Hindi are not detected, because Wikipedia's Hindi list has no distributor column.
+- Researched and not built yet: a "Tonight" card (moon phase, ISS passes from the Pollux Labs API, NASA APOD), art of
+  the day (Art Institute of Chicago or Met APIs, no key), a fridge-door note pushed from a phone through ntfy, and
+  Indian festivals from calendar-bharat JSON.
 - Filtering options for watch-next (minimum year, genres, excluding teen dramas).
 - A proper banner image for F1 Hub (it is a plain red tile now).
 - Moving F1 Hub's hard-coded city (`WeatherProvider.CITY/LAT/LON`) into settings.

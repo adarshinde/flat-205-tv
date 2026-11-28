@@ -4,13 +4,13 @@ A custom, ad-free home screen for a OnePlus TV 65 Q2 Pro (Android TV 11), built 
 [CleanYourTV](https://github.com/Gathin23/cleanyourtv). It looks like an Apple TV home screen and adds live
 information cards: an F1 race weekend, NIFTY 50 and gold, Bengaluru weather and AQI, AI news, and what to watch.
 
-| Day | Sunset | Night |
+| Day, race weekend | Sunset | Night |
 |---|---|---|
-| ![Day](screenshots/01-home-day.png) | ![Sunset](screenshots/02-home-sunset.png) | ![Night](screenshots/03-home-night.png) |
+| ![Day](screenshots/01-home-day-race-weekend.png) | ![Sunset](screenshots/04-home-sunset.png) | ![Night](screenshots/05-home-night.png) |
 
-| No race weekend | App grid | F1 Hub app |
-|---|---|---|
-| ![No race](screenshots/05-no-race-weekend.png) | ![Grid](screenshots/06-app-grid.png) | ![F1 Hub](screenshots/07-f1hub-app.png) |
+| What's on: big show | What's on: film | App grid | F1 Hub app |
+|---|---|---|---|
+| ![Big show](screenshots/02-whats-on-big-show.png) | ![Film](screenshots/03-whats-on-film.png) | ![Grid](screenshots/06-app-grid.png) | ![F1 Hub](screenshots/07-f1hub-app.png) |
 
 ## What's here
 
@@ -25,6 +25,7 @@ information cards: an F1 race weekend, NIFTY 50 and gold, Bengaluru weather and 
 
 - **Dock:** YouTube, Netflix, Prime Video, JioHotstar, Apple TV, F1 TV. The rest of the apps sit in the grid below, which slides up when you press Down while the cards fade away.
 - **F1 card:** the next session with a countdown. It is shown only from 12 hours before FP1 until 4 hours after the race.
+- **What's on card:** takes the F1 card's place when there is no race weekend. It turns through Bengaluru concerts and shows over the next 6 weeks; big-artist shows (arenas, grounds, tours) appear as soon as they are listed, with prices, and with the sale date when tickets aren't on sale yet. It also shows the biggest Bollywood, Hollywood and OTT films releasing in the next 4 weeks. Long titles scroll as a ticker.
 - **Markets card:** NIFTY 50 (live while the market is open, otherwise the close and the last 3 sessions), then Bengaluru 24K gold per 10 g with its 1-month and 1-week change and any day it moved 2% or more.
 - **Weather card:** Bengaluru now, AQI, and the next 2 days.
 - **AI news:** important stories only: Hacker News stories with 200+ points about AI, and official posts from OpenAI and DeepMind.
@@ -42,8 +43,10 @@ information cards: an F1 race weekend, NIFTY 50 and gold, Bengaluru weather and 
 | Weather, AQI | Open-Meteo | 30 min (90 at night) |
 | AI news | Hacker News (Algolia), OpenAI and DeepMind RSS | 30 min |
 | Watch next | JustWatch GraphQL | 12 h |
+| What's on: events | District (schema.org Event data on the Bengaluru music and comedy listing pages) | 12 h |
+| What's on: films | Wikipedia "List of Hindi / American films of <year>", ranked by 30-day Wikipedia pageviews | 12 h |
 
-Scraped and unofficial endpoints (Goodreturns, Yahoo Finance, JustWatch) can change or break without notice.
+Scraped and unofficial endpoints (Goodreturns, Yahoo Finance, JustWatch, District) can change or break without notice.
 
 ## Rebuild
 

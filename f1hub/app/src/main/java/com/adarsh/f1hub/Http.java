@@ -8,7 +8,7 @@ import java.net.URL;
 
 /** The one place that talks HTTP: short timeouts, a size cap, redirects followed, any non-200 an exception. */
 final class Http {
-    private static final String USER_AGENT = "Mozilla/5.0 (Android TV) F1Hub";
+    private static final String USER_AGENT = "Mozilla/5.0 (Android TV) F1Hub/1.0 (personal TV home screen)";
     private static final int DEFAULT_CAP = 2_000_000;
 
     private Http() {}
